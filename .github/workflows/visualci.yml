@@ -1,0 +1,48 @@
+name: VisualCI
+on: [push, pull_request]
+jobs:
+  test-suite:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: verovio
+      # The two test suites that tests_build.yml renders, pinned so that every build draws the same inputs.
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: rism-digital/verovio-test-suite
+          ref: 89f2293006cf98007a843f09fd8f6611def6d067
+          path: mei-tests
+          submodules: recursive
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: w3c-cg/musicxmlTestSuite
+          ref: 0618bdee1bfcb965ffdd9f4e52271c909d744fd1
+          path: musicxml-tests
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install the Leipzig font
+        run: |
+          sudo cp verovio/fonts/Leipzig/Leipzig.ttf /usr/local/share/fonts
+          sudo fc-cache -f
+      - name: Build the Python toolkit and render the test suites
+        working-directory: verovio
+        run: |
+          rm -rf ../mei-tests/.git ../musicxml-tests/.git
+          python -m pip install build cairosvg
+          python -m build --wheel
+          python -m pip install dist/*.whl
+          mkdir -p ../out/mei ../out/musicxml
+          python doc/test-suite.py ../mei-tests/ ../out/mei/
+          python doc/test-suite.py ../musicxml-tests/ ../out/musicxml/
+      - name: Collect the PNGs
+        run: |
+          mkdir -p visualci-images
+          cd out
+          find . -name '*.png' | while read -r f; do cp "$f" "../visualci-images/$(echo "${f#./}" | sed 's#/#--#g')"; done
+          ls ../visualci-images | wc -l
+      - uses: DocSpring/visualci/clients/github-action@v0.2.33
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-images
